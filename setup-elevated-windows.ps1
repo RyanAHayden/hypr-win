@@ -135,6 +135,21 @@ Register-ScheduledTask -TaskName 'Ryha hyprwin switcher' `
 Start-ScheduledTask -TaskName 'Ryha hyprwin switcher'
 Write-Host "Registered and started task 'Ryha hyprwin switcher'."
 
+# Restarting the elevated Keyboard Manager engine (GlazeWM's startup reload, layout toggles) otherwise needs a UAC prompt,
+# which at logon covered the screen and blocked the SUPER menus. The script copy also lives in Program Files.
+# Re-run this script after editing toggle_keyboard_layout.ps1 to update the elevated copy.
+$elevatedLayoutScript = Join-Path $elevatedDir 'toggle_keyboard_layout.ps1'
+Copy-Item (Join-Path $PSScriptRoot 'PowerToys\Keyboard Manager\toggle_keyboard_layout.ps1') $elevatedLayoutScript -Force
+Register-ScheduledTask -TaskName 'Ryha Keyboard Manager Reload' `
+	-Action (New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\conhost.exe') `
+		-Argument ('--headless "{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{1}" -Action reload' -f `
+			(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'), $elevatedLayoutScript)) `
+	-Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest) `
+	-Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2) `
+		-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) `
+	-Description 'Restarts the PowerToys Keyboard Manager engine elevated, without a UAC prompt.' -Force | Out-Null
+Write-Host "Registered task 'Ryha Keyboard Manager Reload'."
+
 # AltSnap runs elevated so it can drag admin windows. Like hyprwin, the elevated copy lives in Program Files, which only
 # administrators can write to. AltSnap.ini next to AltSnap.exe puts it in portable mode, so it reads the repo's config.
 # Re-run this script after editing AltSnap.ini or updating AltSnap.

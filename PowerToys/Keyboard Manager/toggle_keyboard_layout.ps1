@@ -5,23 +5,33 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Remapping into admin windows requires an elevated engine, including after a reload.
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
-    if ($Action) {
-        $arguments += " -Action `"$Action`""
+$isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+# Remapping into admin windows requires an elevated engine. setup-elevated-windows.ps1 registers a task that restarts it
+# elevated without a UAC prompt (the prompt GlazeWM's startup reload raised covered the screen at every logon).
+function Restart-ElevatedKeyboardManager {
+    if ($isAdministrator) {
+        Restart-KeyboardManager
+        return
+    }
+    & schtasks.exe /run /tn 'Ryha Keyboard Manager Reload' 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        return
     }
     try {
-        $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs -PassThru
+        $process = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" -Action reload"
         # -Wait also waits for the long-lived Keyboard Manager child.
         $process.WaitForExit()
     } catch [System.ComponentModel.Win32Exception] {
         Write-Error "Keyboard Manager needs administrator permission to work in admin windows. Elevation failed: $($_.Exception.Message)"
         exit 1
     }
-    exit $process.ExitCode
+    if ($process.ExitCode -ne 0) {
+        exit $process.ExitCode
+    }
 }
 
 function Restart-KeyboardManager {
@@ -59,7 +69,7 @@ function Restart-KeyboardManager {
 
 if ($Action -eq 'reload') {
     # Keyboard Manager must hook after GlazeWM, or GlazeWM sees keys before they are remapped.
-    Restart-KeyboardManager
+    Restart-ElevatedKeyboardManager
     exit 0
 }
 
@@ -112,7 +122,7 @@ if ($isRemapped) {
 }
 
 # Restart PowerToys KeyboardManagerEngine to reload configuration immediately
-Restart-KeyboardManager
+Restart-ElevatedKeyboardManager
 
 # A hidden script's short-lived tray balloon is unreliable on Windows 11; use a Windows toast.
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]

@@ -86,7 +86,7 @@ static class HyprWin
 			using (var process = Process.Start(new ProcessStartInfo(args[1], string.Join(" ", args, 2, args.Length - 2)) { UseShellExecute = true }))
 			{
 				if (process == null) throw new InvalidOperationException("The shell did not return a process for " + args[1]);
-				// Keep the logon task attached so it can restart GlazeWM if startup fails.
+				if (Path.GetFileName(args[1]).Equals("glazewm.exe", StringComparison.OrdinalIgnoreCase)) return WaitForGlazeWm(process);
 				process.WaitForExit();
 				return process.ExitCode;
 			}
@@ -115,6 +115,44 @@ static class HyprWin
 			// The long-running dwindle ends here when GlazeWM exits; a one-off command fails with it not running.
 			Log((args.Length > 0 ? args[0] : "(no command)") + " failed: " + error.GetType().Name + ": " + error.Message);
 			return 1;
+		}
+	}
+
+	static int WaitForGlazeWm(Process process)
+	{
+		DateTime started = DateTime.UtcNow, lastIpcResponse = started;
+		while (!process.WaitForExit(5000))
+		{
+			if (GlazeWmIpcAvailable())
+			{
+				lastIpcResponse = DateTime.UtcNow;
+				continue;
+			}
+
+			DateTime now = DateTime.UtcNow;
+			if (now - started < TimeSpan.FromSeconds(60) || now - lastIpcResponse < TimeSpan.FromSeconds(30)) continue;
+			Log("GlazeWM IPC unavailable for 30 seconds; terminating process " + process.Id + " so the logon task can restart it.");
+			process.Kill();
+			process.WaitForExit();
+			return 1;
+		}
+		return process.ExitCode;
+	}
+
+	static bool GlazeWmIpcAvailable()
+	{
+		using (var client = new TcpClient())
+		{
+			IAsyncResult connection = null;
+			try
+			{
+				connection = client.BeginConnect("127.0.0.1", 6123, null, null);
+				if (!connection.AsyncWaitHandle.WaitOne(1000)) return false;
+				client.EndConnect(connection);
+				return true;
+			}
+			catch (SocketException) { return false; }
+			finally { if (connection != null) connection.AsyncWaitHandle.Close(); }
 		}
 	}
 

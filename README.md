@@ -151,7 +151,7 @@ Set explorer shortcuts like these:
 ## Keyboard bindings in administrator windows
 PowerToys must run as administrator for Keyboard Manager remaps to work in elevated terminals. This config enables **Always run as administrator** and elevated-app warnings. After deploying, use PowerToys Settings > General > **Restart as administrator** once; changing the config does not elevate an already-running process.
 
-The keyboard-layout toggle and GlazeWM startup reload request administrator permission before restarting the remapper, preserving support for admin windows. Accept the UAC prompt; cancelling leaves the current engine/layout unchanged. Only PowerToys and the remapper restart script need elevation, not your normal terminals or other apps. SUPER+Escape also offers **Laptop Keyboard Layout** (K), checked when active, and **Keep Awake With Lid Closed** (C). Zebar shows a centered keyboard icon beside the focus-lock indicator when the laptop layout is active.
+The keyboard-layout toggle and GlazeWM startup reload restart the remapper elevated, preserving support for admin windows. `setup-elevated-windows.ps1` registers the `Ryha Keyboard Manager Reload` task for this, so there's no UAC prompt (re-run it after editing `toggle_keyboard_layout.ps1`); without the task, they request administrator permission instead, and cancelling leaves the current engine/layout unchanged. Only PowerToys and the remapper restart script need elevation, not your normal terminals or other apps. SUPER+Escape also offers **Laptop Keyboard Layout** (K), checked when active, and **Keep Awake With Lid Closed** (C). Zebar shows a centered keyboard icon beside the focus-lock indicator when the laptop layout is active.
 
 ## < [Zen Browser](https://zen-browser.app/) >
 ### Settings
