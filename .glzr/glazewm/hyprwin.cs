@@ -683,7 +683,7 @@ static class HyprWin
 	// --- Power menu: SUPER+Escape, like hypr-mac's power-menu.swift ---
 	// A native menu centered on the screen with the mouse: the underlined letters or arrows/Enter pick an item, Escape
 	// closes it. The actions are the "Power:" Script Commands (%LOCALAPPDATA%\vicinae\data\scripts\power-*.ps1, from
-	// Vicinae/scripts), so they're also searchable in Vicinae. Picking a toggle (check mark) reopens the menu.
+	// Vicinae/scripts), so they're also searchable in Vicinae.
 
 	[DllImport("user32.dll")] static extern IntPtr CreatePopupMenu();
 	[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool AppendMenu(IntPtr menu, uint flags, UIntPtr id, string text);
@@ -781,15 +781,12 @@ static class HyprWin
 	static int PowerMenu()
 	{
 		string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-		while (true)
-		{
-			int picked = PickMenu(PowerItems, "hyprwin power menu");
-			if (picked < 0) return 0;
-			string script = PowerItems[picked][1];
-			bool keyboard = script == "toggle_keyboard_layout.ps1";
-			RunScript(Path.Combine(local, keyboard ? @"Microsoft\PowerToys\Keyboard Manager" : @"vicinae\data\scripts", script));
-			if (!keyboard && script != "power-lid-sleep.ps1" && script != "power-reopen-apps.ps1") return 0;
-		}
+		int picked = PickMenu(PowerItems, "hyprwin power menu");
+		if (picked < 0) return 0;
+		string script = PowerItems[picked][1];
+		bool keyboard = script == "toggle_keyboard_layout.ps1";
+		RunScript(Path.Combine(local, keyboard ? @"Microsoft\PowerToys\Keyboard Manager" : @"vicinae\data\scripts", script));
+		return 0;
 	}
 
 	static bool LaptopKeyboard()
@@ -852,28 +849,48 @@ static class HyprWin
 
 	[DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint attachTo, bool on);
 	[DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
+	[DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+	[StructLayout(LayoutKind.Sequential)] struct GUITHREADINFO
+	{
+		public uint size, flags;
+		public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+		public int left, top, right, bottom;
+	}
 
 	// Windows refuses SetForegroundWindow from a process that didn't get the last input (the foreground lock), so one try
 	// often failed. Joining the foreground thread's input queue for the call lifts that lock; retry while it settles.
 	static bool ForceForeground(IntPtr hwnd)
 	{
 		uint self = GetCurrentThreadId();
+		string diagnostic = "";
 		for (int attempt = 0; attempt < 25; attempt++)
 		{
 			IntPtr foreground = GetForegroundWindow();
 			if (foreground == hwnd) return true;
-			uint pid, thread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out pid);
+			uint pid = 0, thread = foreground == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foreground, out pid);
+			var gui = new GUITHREADINFO { size = (uint)Marshal.SizeOf(typeof(GUITHREADINFO)) };
+			bool gotGui = thread != 0 && GetGUIThreadInfo(thread, ref gui);
 			bool attached = thread != 0 && thread != self && AttachThreadInput(self, thread, true);
+			bool brought = false, activated = false;
+			IntPtr during = IntPtr.Zero;
 			try
 			{
 				Tap(VK_DUMMY);
-				BringWindowToTop(hwnd);
-				SetForegroundWindow(hwnd);
+				brought = BringWindowToTop(hwnd);
+				activated = SetForegroundWindow(hwnd);
+				during = GetForegroundWindow();
 			}
 			finally { if (attached) AttachThreadInput(self, thread, false); }
-			if (GetForegroundWindow() == hwnd) return true;
+			IntPtr after = GetForegroundWindow();
+			if (after == hwnd) return true;
+			diagnostic = "owner=" + hwnd + " selfThread=" + self + " foreground=" + foreground +
+				" foregroundPid=" + pid + " foregroundThread=" + thread + " attached=" + attached +
+				" brought=" + brought + " activated=" + activated + " during=" + during + " after=" + after +
+				" guiFlags=" + (gotGui ? gui.flags.ToString("X") : "unavailable") +
+				" menuOwner=" + (gotGui ? gui.menuOwner.ToString() : "unavailable");
 			System.Threading.Thread.Sleep(20);
 		}
+		Log("menu focus diagnostic: " + diagnostic);
 		return false;
 	}
 
